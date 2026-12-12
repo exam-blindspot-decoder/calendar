@@ -24,7 +24,7 @@ const I = {
 };
 const icon = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const COLORS = [['朱', '#c4472f'], ['藍', '#2e4a6e'], ['綠', '#3d6b52'], ['金', '#c8973a'], ['紫', '#7a5c99'], ['灰', '#7d7d7d']];
-const DEF = { dayBefore: true, eveTime: '20:00', summary: true, summaryTime: '08:00', hourBefore: true, fest: { jp: false, kr: false, us: false, eu: false }, themes: {}, aiOn: false, aiKey: '' };
+const DEF = { dayBefore: true, eveTime: '20:00', summary: true, summaryTime: '08:00', hourBefore: true, showNames: false, fest: { jp: false, kr: false, us: false, eu: false }, themes: {}, aiOn: false, aiKey: '' };
 const S = { events: [], todos: [], set: { ...DEF }, view: 'month', y: 0, m: 0, sel: today() };
 let DL = null;
 const inFrame = (() => { try { return window.top !== window.self; } catch { return true; } })();
@@ -512,6 +512,7 @@ function openSettings() {
       <div class="f-row"><label for="s_summary">當天總整理</label>${sw('s_summary', s.summary, '當天總整理')}</div>
       ${s.summary ? `<div class="f-row"><label for="s_sumT">總整理時間</label><input type="time" id="s_sumT" value="${s.summaryTime}"></div>` : ''}
       <div class="f-row"><label for="s_hourBefore">前一小時</label>${sw('s_hourBefore', s.hourBefore, '前一小時提醒')}</div>
+      <div class="f-row"><label for="s_showNames">提醒顯示名稱</label>${sw('s_showNames', s.showNames, '提醒顯示名稱')}</div>
       <button class="btn" id="sICS">匯出到 iPhone 行事曆</button>
       <div class="sec">節日</div>
       ${[['jp', '日本'], ['kr', '韓國'], ['us', '美國'], ['eu', '歐洲']].map(([k, n]) => `<div class="f-row"><label for="s_f_${k}">${n}</label>${sw('s_f_' + k, s.fest[k], n + '節日')}</div>`).join('')}
@@ -531,7 +532,7 @@ function openSettings() {
     };
     const bind = () => {
       $('#sC', sh).onclick = () => { ctl.close(); render(); };
-      for (const k of ['dayBefore', 'summary', 'hourBefore']) $('#s_' + k, sh).onchange = ev => { S.set[k] = ev.target.checked; saveSet(); draw(); };
+      for (const k of ['dayBefore', 'summary', 'hourBefore', 'showNames']) $('#s_' + k, sh).onchange = ev => { S.set[k] = ev.target.checked; saveSet(); draw(); };
       const eve = $('#s_eve', sh); if (eve) eve.onchange = () => { S.set.eveTime = eve.value || '20:00'; saveSet(); };
       const st = $('#s_sumT', sh); if (st) st.onchange = () => { S.set.summaryTime = st.value || '08:00'; saveSet(); };
       $('#sICS', sh).onclick = exportICS;

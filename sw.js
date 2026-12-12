@@ -1,5 +1,5 @@
 // 離線快取：只快取 App 本身的檔案，不碰任何行程資料
-const V = 'ting-cal-v3';
+const V = 'ting-cal-v4';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/db.js', 'js/date.js', 'js/lunar.js', 'js/data.js', 'js/holidays.js', 'js/parse.js', 'js/recur.js', 'js/ics.js', 'js/themes.js', 'js/ai.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });

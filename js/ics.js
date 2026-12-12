@@ -27,17 +27,20 @@ function ruleStr(r, ev) {
 }
 
 // 提醒設定：單一行程的設定優先，否則用全域開關
+// 預設不寫名稱：iCloud 同步後只看得到時間
+let SHOW = false;
+const N = t => SHOW ? t : '行程';
 export const remindOn = (ev, s, key) => (ev.reminders && ev.reminders[key] != null) ? ev.reminders[key] : !!s[key];
 
 function alarmsFor(ev, s) {
   const out = [];
   const [eh, em] = (s.eveTime || '20:00').split(':').map(Number); const eve = eh * 60 + em; // 前一天提醒的時間
   if (ev.allDay) {
-    if (remindOn(ev, s, 'dayBefore')) out.push(...alarm(dur(-(1440 - eve)), `明天：${ev.title}`));
+    if (remindOn(ev, s, 'dayBefore')) out.push(...alarm(dur(-(1440 - eve)), `明天：${N(ev.title)}`));
   } else {
     const st = t2m(ev.startTime);
-    if (remindOn(ev, s, 'dayBefore')) out.push(...alarm(dur(-(st + 1440 - eve)), `明天 ${ev.startTime} ${ev.title}`));
-    if (remindOn(ev, s, 'hourBefore')) out.push(...alarm('-PT1H', `一小時後：${ev.title}`));
+    if (remindOn(ev, s, 'dayBefore')) out.push(...alarm(dur(-(st + 1440 - eve)), `明天 ${ev.startTime} ${N(ev.title)}`));
+    if (remindOn(ev, s, 'hourBefore')) out.push(...alarm('-PT1H', `一小時後：${N(ev.title)}`));
   }
   return out;
 }
@@ -53,6 +56,7 @@ function timeLines(ev, date) {
 }
 
 export function buildICS(events, todosByDay, s, opts = {}) {
+  SHOW = !!s.showNames;
   const from = opts.from || today();
   const horizon = opts.horizon || 120;
   const to = addDays(from, horizon);
@@ -63,10 +67,10 @@ export function buildICS(events, todosByDay, s, opts = {}) {
 
   for (const ev of events) {
     if (ev.kind === 'payment') continue;
-    const base = [`SUMMARY:${esc(ev.title)}`]; if (ev.note) base.push(`DESCRIPTION:${esc(ev.note)}`);
+    const base = [`SUMMARY:${esc(N(ev.title))}`]; if (ev.note && SHOW) base.push(`DESCRIPTION:${esc(ev.note)}`);
     if (!ev.rrule) { if ((ev.endDate || ev.date) < from) continue; V(`${ev.id}@ting-cal`, [...timeLines(ev, ev.date), ...base], alarmsFor(ev, s)); continue; }
     if (ev.rrule.lunar) { // 農曆年度：逐年展開
-      for (const o of expand(ev, from, addDays(from, 366 * 3))) V(`${ev.id}-${d8(o.orig)}@ting-cal`, [...timeLines(o, o.date), `SUMMARY:${esc(o.title)}`], alarmsFor(o, s));
+      for (const o of expand(ev, from, addDays(from, 366 * 3))) V(`${ev.id}-${d8(o.orig)}@ting-cal`, [...timeLines(o, o.date), `SUMMARY:${esc(N(o.title))}`], alarmsFor(o, s));
       continue;
     }
     if (ev.rrule.until && ev.rrule.until < from) continue;
@@ -79,7 +83,7 @@ export function buildICS(events, todosByDay, s, opts = {}) {
       if (o.cancelled || (ev.exdates || []).includes(orig)) continue;
       const x = { ...ev, ...o, date: o.date || orig };
       const rid = ev.allDay ? `RECURRENCE-ID;VALUE=DATE:${d8(orig)}` : `RECURRENCE-ID;TZID=Asia/Taipei:${dt(orig, ev.startTime)}`;
-      V(`${ev.id}@ting-cal`, [rid, ...timeLines(x, x.date), `SUMMARY:${esc(x.title)}`], alarmsFor(x, s));
+      V(`${ev.id}@ting-cal`, [rid, ...timeLines(x, x.date), `SUMMARY:${esc(N(x.title))}`], alarmsFor(x, s));
     }
   }
 
@@ -89,13 +93,13 @@ export function buildICS(events, todosByDay, s, opts = {}) {
       const pay = prevWorkday(o.date); if (pay < from && !(ev.paid || {})[o.orig]) { if (o.date < from) continue; }
       const paid = !!(ev.paid || {})[o.orig];
       const shifted = pay !== o.date;
-      const title = paid ? `已繳：${o.title}` : shifted ? `提前繳：${o.title}（${+o.date.slice(5, 7)}/${+o.date.slice(8)} 到期遇假日）` : `繳款：${o.title}`;
+      const title = !SHOW ? '行程' : paid ? `已繳：${o.title}` : shifted ? `提前繳：${o.title}（${+o.date.slice(5, 7)}/${+o.date.slice(8)} 到期遇假日）` : `繳款：${o.title}`;
       const x = { ...o, allDay: true, endDate: null };
       const al = [];
       if (!paid) {
         const [eh, em] = (s.eveTime || '20:00').split(':').map(Number);
-        if (remindOn(ev, s, 'dayBefore')) al.push(...alarm(dur(-(1440 - eh * 60 - em)), `明天要繳：${o.title}`));
-        if (remindOn(ev, s, 'hourBefore')) al.push(...alarm('PT9H', `今天要繳：${o.title}`));
+        if (remindOn(ev, s, 'dayBefore')) al.push(...alarm(dur(-(1440 - eh * 60 - em)), SHOW ? `明天要繳：${o.title}` : '明天：行程'));
+        if (remindOn(ev, s, 'hourBefore')) al.push(...alarm('PT9H', SHOW ? `今天要繳：${o.title}` : '今天：行程'));
       }
       V(`${ev.id}-${d8(o.orig)}@ting-cal`, [...timeLines(x, pay), `SUMMARY:${esc(title)}`], al);
     }
@@ -107,11 +111,11 @@ export function buildICS(events, todosByDay, s, opts = {}) {
     const byDay = {};
     for (const ev of events) for (const o of expand(ev, from, to)) {
       if (!remindOn(ev, s, 'summary')) continue;
-      if (ev.kind === 'payment') { if ((ev.paid || {})[o.orig]) continue; const pay = prevWorkday(o.date); (byDay[pay] ||= []).push({ t: '', title: `繳款 ${o.title}` }); continue; }
+      if (ev.kind === 'payment') { if ((ev.paid || {})[o.orig]) continue; const pay = prevWorkday(o.date); (byDay[pay] ||= []).push({ t: '', title: N(`繳款 ${o.title}`) }); continue; }
       const days = o.endDate ? Array.from({ length: toDn(o.endDate) - toDn(o.date) + 1 }, (_, i) => addDays(o.date, i)) : [o.date];
-      for (const d of days) (byDay[d] ||= []).push({ t: o.allDay ? '' : o.startTime, title: o.title });
+      for (const d of days) (byDay[d] ||= []).push({ t: o.allDay ? '' : o.startTime, title: N(o.title) });
     }
-    for (const [d, list] of Object.entries(todosByDay || {})) for (const t of list) (byDay[d] ||= []).push({ t: '', title: `待辦 ${t}` });
+    for (const [d, list] of Object.entries(todosByDay || {})) for (const t of list) (byDay[d] ||= []).push({ t: '', title: N(`待辦 ${t}`) });
     for (const [d, list] of Object.entries(byDay).sort()) {
       if (d < from || d > to) continue;
       list.sort((a, b) => (a.t || '').localeCompare(b.t || ''));
