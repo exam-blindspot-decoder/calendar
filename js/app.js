@@ -203,9 +203,35 @@ function sheet(build) {
   document.body.append(back, sh);
   const ctl = { el: sh, close: () => { sh.classList.remove('on'); back.classList.remove('on'); setTimeout(() => { sh.remove(); back.remove(); }, 260); stack = stack.filter(x => x !== ctl); if (!stack.length && swPending) setTimeout(swapNow, 300); } };
   back.onclick = () => ctl.close();
+  dragToClose(sh, back, ctl);
   stack.push(ctl); build(sh, ctl);
   requestAnimationFrame(() => { back.classList.add('on'); sh.classList.add('on'); });
   return ctl;
+}
+// 跟 iPhone 一樣：在頂端往下拉就關閉
+function dragToClose(sh, back, ctl) {
+  let y0 = null, dy = 0, t0 = 0, active = false;
+  sh.addEventListener('touchstart', ev => {
+    if (ev.touches.length !== 1 || sh.scrollTop > 0 || ev.target.closest('input,textarea,select,.sw')) { y0 = null; return; }
+    y0 = ev.touches[0].clientY; dy = 0; t0 = Date.now(); active = false;
+  }, { passive: true });
+  sh.addEventListener('touchmove', ev => {
+    if (y0 == null) return;
+    dy = ev.touches[0].clientY - y0;
+    if (!active && dy > 8 && sh.scrollTop <= 0) { active = true; sh.style.transition = 'none'; }
+    if (!active) { if (dy < 0) y0 = null; return; }
+    ev.preventDefault();
+    sh.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    back.style.opacity = String(Math.max(0, 1 - dy / 400));
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null || !active) { y0 = null; return; }
+    const fast = dy / Math.max(1, Date.now() - t0) > 0.6;
+    sh.style.transition = ''; back.style.opacity = '';
+    if (dy > 120 || (fast && dy > 40)) { sh.style.transform = ''; ctl.close(); } else sh.style.transform = '';
+    y0 = null; active = false;
+  };
+  sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
 }
 function ask(title, msg, buttons) {
   return new Promise(res => {
@@ -506,65 +532,90 @@ const readText = file => new Promise((res, rej) => { const r = new FileReader();
 // ---------- 設定 ----------
 function openSettings() {
   sheet((sh, ctl) => {
-    const draw = () => {
+    sh.classList.add('settings-bg');
+    let page = 'main';
+    const row = (label, ctrl, id = '') => `<div class="g-row"><label${id ? ` for="${id}"` : ''}>${label}</label>${ctrl}</div>`;
+    const nav = (label, val, to) => `<button class="g-row nav" data-go="${to}"><span>${label}</span><span class="g-val">${val}</span></button>`;
+    const act = (label, id, cls = '') => `<button class="g-row act-row ${cls}" id="${id}"><span>${label}</span></button>`;
+    const head = (title, back) => `<div class="sh-h">${back ? `<button class="act l back-btn" data-go="main" aria-label="返回設定">‹ 設定</button>` : '<span style="width:44px"></span>'}<h4>${title}</h4><button class="act" id="sC">完成</button></div>`;
+    const themeName = m => THEMES[S.set.themes[m] || DEFAULT_THEME_BY_MONTH[m - 1]]?.name || '';
+    const draw = (dir = 0) => {
       const s = S.set;
-      sh.innerHTML = `<div class="sh-h"><span style="width:44px"></span><h4>設定</h4><button class="act" id="sC">完成</button></div>
-      <div class="sec">提醒</div>
-      <div class="f-row"><label for="s_dayBefore">前一天</label>${sw('s_dayBefore', s.dayBefore, '前一天提醒')}</div>
-      ${s.dayBefore ? `<div class="f-row"><label for="s_eve">前一天提醒時間</label><input type="time" id="s_eve" value="${s.eveTime}"></div>` : ''}
-      <div class="f-row"><label for="s_summary">當天總整理</label>${sw('s_summary', s.summary, '當天總整理')}</div>
-      ${s.summary ? `<div class="f-row"><label for="s_sumT">總整理時間</label><input type="time" id="s_sumT" value="${s.summaryTime}"></div>` : ''}
-      <div class="f-row"><label for="s_hourBefore">前一小時</label>${sw('s_hourBefore', s.hourBefore, '前一小時提醒')}</div>
-      <div class="f-row"><label for="s_showNames">提醒顯示名稱</label>${sw('s_showNames', s.showNames, '提醒顯示名稱')}</div>
-      <button class="btn" id="sICS">匯出到 iPhone 行事曆</button>
-      <div class="sec">節日</div>
-      ${[['jp', '日本'], ['kr', '韓國'], ['us', '美國'], ['eu', '歐洲']].map(([k, n]) => `<div class="f-row"><label for="s_f_${k}">${n}</label>${sw('s_f_' + k, s.fest[k], n + '節日')}</div>`).join('')}
-      <div class="sec">每月主題</div>
-      ${MONTH_TITLES.map((t, i) => `<div class="f-row"><label for="s_t_${i + 1}">${t}</label><select id="s_t_${i + 1}" data-m="${i + 1}">${Object.entries(THEMES).map(([k, th]) => `<option value="${k}" ${(s.themes[i + 1] || DEFAULT_THEME_BY_MONTH[i]) === k ? 'selected' : ''}>${th.name}</option>`).join('')}</select></div>`).join('')}
-      <div class="sec">國定假日</div>
-      <div class="f-row"><span>資料年份</span><span>${twYears().join('、')}</span></div>
-      <label class="btn sec2" style="display:grid;place-items:center">匯入人事行政總處行事曆（CSV）<input type="file" accept=".csv,text/csv" id="sTW" class="sr"></label>
-      <div class="sec">資料</div>
-      <button class="btn sec2" id="sExp">匯出備份</button>
-      <label class="btn sec2" style="display:grid;place-items:center">匯入備份<input type="file" accept=".json,application/json" id="sImp" class="sr"></label>
-      <button class="btn danger" id="sClr">清除所有資料</button>
-      <div class="sec">AI 備援</div>
-      <div class="f-row"><label for="s_ai">本機解析不了時用 AI</label>${sw('s_ai', s.aiOn, 'AI 備援')}</div>
-      ${s.aiOn ? `<div class="f-row"><label for="s_key">API 金鑰</label><input type="password" id="s_key" value="${e(s.aiKey)}" autocomplete="off" style="text-align:right;border:0;background:transparent;font-size:16px;max-width:62%"></div>` : ''}`;
+      let h = '';
+      if (page === 'main') {
+        h = head('設定') + `
+        <div class="g-h">提醒</div><div class="grp">
+          ${row('前一天', sw('s_dayBefore', s.dayBefore, '前一天提醒'), 's_dayBefore')}
+          ${s.dayBefore ? row('時間', `<input type="time" id="s_eve" value="${s.eveTime}">`, 's_eve') : ''}
+          ${row('當天總整理', sw('s_summary', s.summary, '當天總整理'), 's_summary')}
+          ${s.summary ? row('時間', `<input type="time" id="s_sumT" value="${s.summaryTime}">`, 's_sumT') : ''}
+          ${row('前一小時', sw('s_hourBefore', s.hourBefore, '前一小時提醒'), 's_hourBefore')}
+          ${row('提醒顯示名稱', sw('s_showNames', s.showNames, '提醒顯示名稱'), 's_showNames')}
+          ${act('匯出到 iPhone 行事曆', 'sICS', 'blue')}
+        </div>
+        <div class="g-h">顯示</div><div class="grp">
+          ${nav('每月主題', themeName(S.m), 'themes')}
+          ${nav('外國節日', ['jp', 'kr', 'us', 'eu'].filter(k => s.fest[k]).length + ' 個', 'fest')}
+          ${nav('國定假日', twYears().join('、'), 'tw')}
+        </div>
+        <div class="g-h">資料</div><div class="grp">
+          ${nav('備份與還原', '', 'data')}
+          ${nav('AI 備援', s.aiOn ? '開' : '關', 'ai')}
+        </div>`;
+      } else if (page === 'themes') {
+        h = head('每月主題', 1) + `<div class="grp">${MONTH_TITLES.map((t, i) => row(t, `<select id="s_t_${i + 1}" data-m="${i + 1}">${Object.entries(THEMES).map(([k, th]) => `<option value="${k}" ${(s.themes[i + 1] || DEFAULT_THEME_BY_MONTH[i]) === k ? 'selected' : ''}>${th.name}</option>`).join('')}</select>`, `s_t_${i + 1}`)).join('')}</div>`;
+      } else if (page === 'fest') {
+        h = head('外國節日', 1) + `<div class="grp">${[['jp', '日本'], ['kr', '韓國'], ['us', '美國'], ['eu', '歐洲']].map(([k, n]) => row(n, sw('s_f_' + k, s.fest[k], n + '節日'), 's_f_' + k)).join('')}</div>`;
+      } else if (page === 'tw') {
+        h = head('國定假日', 1) + `<div class="grp">${row('資料年份', `<span class="g-val">${twYears().join('、')}</span>`)}
+          <label class="g-row act-row blue"><span>匯入人事行政總處行事曆（CSV）</span><input type="file" accept=".csv,text/csv" id="sTW" class="sr"></label></div>`;
+      } else if (page === 'data') {
+        h = head('備份與還原', 1) + `<div class="grp">${act('匯出備份', 'sExp', 'blue')}
+          <label class="g-row act-row blue"><span>匯入備份</span><input type="file" accept=".json,application/json" id="sImp" class="sr"></label></div>
+          <div class="grp">${act('清除所有資料', 'sClr', 'red')}</div>`;
+      } else if (page === 'ai') {
+        h = head('AI 備援', 1) + `<div class="grp">${row('本機解析不了時用 AI', sw('s_ai', s.aiOn, 'AI 備援'), 's_ai')}
+          ${s.aiOn ? row('API 金鑰', `<input type="password" id="s_key" value="${e(s.aiKey)}" autocomplete="off">`, 's_key') : ''}</div>`;
+      }
+      sh.innerHTML = `<div class="pg${dir ? (dir > 0 ? ' in-r' : ' in-l') : ''}">${h}</div>`;
+      sh.scrollTop = 0;
       bind();
     };
+    const go = to => { const dir = to === 'main' ? -1 : 1; page = to; draw(dir); };
+    const on = (id, fn, ev = 'onchange') => { const el = $('#' + id, sh); if (el) el[ev] = fn; };
     const bind = () => {
       $('#sC', sh).onclick = () => { ctl.close(); render(); };
-      for (const k of ['dayBefore', 'summary', 'hourBefore', 'showNames']) $('#s_' + k, sh).onchange = ev => { S.set[k] = ev.target.checked; saveSet(); draw(); };
-      const eve = $('#s_eve', sh); if (eve) eve.onchange = () => { S.set.eveTime = eve.value || '20:00'; saveSet(); };
-      const st = $('#s_sumT', sh); if (st) st.onchange = () => { S.set.summaryTime = st.value || '08:00'; saveSet(); };
-      $('#sICS', sh).onclick = exportICS;
-      for (const k of ['jp', 'kr', 'us', 'eu']) $('#s_f_' + k, sh).onchange = ev => { S.set.fest[k] = ev.target.checked; saveSet(); };
+      sh.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+      for (const k of ['dayBefore', 'summary', 'hourBefore', 'showNames']) on('s_' + k, ev => { S.set[k] = ev.target.checked; saveSet(); draw(); });
+      on('s_eve', ev => { S.set.eveTime = ev.target.value || '20:00'; saveSet(); });
+      on('s_sumT', ev => { S.set.summaryTime = ev.target.value || '08:00'; saveSet(); });
+      on('sICS', exportICS, 'onclick');
+      for (const k of ['jp', 'kr', 'us', 'eu']) on('s_f_' + k, ev => { S.set.fest[k] = ev.target.checked; saveSet(); });
       sh.querySelectorAll('select[data-m]').forEach(sel => sel.onchange = () => { const m = +sel.dataset.m; if (sel.value === DEFAULT_THEME_BY_MONTH[m - 1]) delete S.set.themes[m]; else S.set.themes[m] = sel.value; saveSet(); if (m === S.m) { applyTheme(theme()); } });
-      $('#sTW', sh).onchange = async ev => {
+      on('sTW', async ev => {
         const file = ev.target.files[0]; if (!file) return;
         try { const { map, years } = parseDGPA(await readText(file)); if (!years.length) throw 0; const old = (await DB.kvGet('twCustom', null)) || { map: {}, years: [] }; const merged = { map: { ...old.map, ...map }, years: [...new Set([...old.years, ...years])].sort() }; await DB.kvSet('twCustom', merged); setCustomTW(merged.map, merged.years); S._twy = merged.years; toast(`已匯入 ${years.join('、')} 年`); draw(); }
         catch { toast('看不懂這個檔案'); }
-      };
-      $('#sExp', sh).onclick = exportBackup;
-      $('#sImp', sh).onchange = async ev => {
+      });
+      on('sExp', exportBackup, 'onclick');
+      on('sImp', async ev => {
         const file = ev.target.files[0]; if (!file) return;
         const ok = await ask('匯入備份', '會覆蓋目前所有行程、待辦、照片與設定', [{ t: '覆蓋並匯入', v: 1, cls: 'danger' }, { t: '取消', v: 0 }]);
         if (!ok) { ev.target.value = ''; return; }
         try { await DB.importAll(JSON.parse(await readText(file))); await load(); ctl.close(); render(); toast('已還原'); }
         catch (err) { toast(err.message || '匯入失敗'); }
-      };
-      $('#sClr', sh).onclick = async () => {
+      });
+      on('sClr', async () => {
         const ok = await ask('清除所有資料？', '行程、待辦、繳款截圖與設定都會刪除，無法復原', [{ t: '全部清除', v: 1, cls: 'danger' }, { t: '取消', v: 0 }]);
         if (!ok) return;
-        for (const s of ['events', 'todos', 'photos', 'kv']) await DB.clear(s);
+        for (const st of ['events', 'todos', 'photos', 'kv']) await DB.clear(st);
         await load(); setCustomTW({}, []); ctl.close(); render(); toast('已清除');
-      };
-      $('#s_ai', sh).onchange = async ev => {
+      }, 'onclick');
+      on('s_ai', async ev => {
         if (ev.target.checked) { const ok = await ask('開啟 AI 備援', '只會送出時間相關的字，事項名稱、地點、人名、金額會先換成代號；每次送出前都會先給你看。', [{ t: '開啟', v: 1, cls: 'strong' }, { t: '取消', v: 0 }]); if (!ok) { ev.target.checked = false; return; } }
         S.set.aiOn = ev.target.checked; saveSet(); draw();
-      };
-      const key = $('#s_key', sh); if (key) key.onchange = () => { S.set.aiKey = key.value.trim(); saveSet(); };
+      });
+      on('s_key', ev => { S.set.aiKey = ev.target.value.trim(); saveSet(); });
     };
     draw();
   });

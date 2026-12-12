@@ -142,3 +142,31 @@ html.dark .dlg .bs button{color:#9cc0e8}
 .toast.on{opacity:1}
 svg.i.s{width:14px;height:14px;vertical-align:-2px}
 .todo .ck svg.i.s{width:16px;height:16px}
+
+/* ---- 像 App 的手感 ---- */
+html,body{overscroll-behavior:none}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,[contenteditable]{-webkit-user-select:text;user-select:text}
+button{touch-action:manipulation}
+button:active{opacity:.6}
+.sheet{overscroll-behavior:contain;padding-top:6px}
+.sheet::before{content:"";display:block;width:36px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 2px}
+.sheet.settings-bg{background:var(--paper)}
+.g-h{font-size:13px;color:var(--muted);margin:22px 16px 6px;letter-spacing:.04em}
+.grp{background:var(--card);border-radius:12px;overflow:hidden;margin-top:14px}
+.g-h+.grp{margin-top:0}
+.g-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:6px 16px;background:transparent;border:0;color:var(--ink);font:inherit;font-size:16px;text-align:left;position:relative}
+.g-row+.g-row::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:1px solid var(--line)}
+.g-row>label,.g-row>span:first-child{flex-shrink:0}
+.g-row:active{background:var(--line);opacity:1}
+.g-row input[type=time],.g-row input[type=password],.g-row select{border:0;background:transparent;text-align:right;font-size:16px;color:var(--muted);min-height:40px;max-width:60%;-webkit-appearance:none;appearance:none;font-family:inherit}
+.g-val{color:var(--muted);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.g-row.nav::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-top:2px solid var(--muted);transform:rotate(45deg);opacity:.6;flex-shrink:0;margin-left:-4px}
+.g-row.nav .g-val{margin-left:auto}
+.act-row{justify-content:center}.act-row.blue{color:var(--accent2)}.act-row.red{color:var(--sunday)}
+html.dark .act-row.blue{color:#9cc0e8}
+.back-btn{font-weight:400!important;color:var(--accent)!important;white-space:nowrap}
+.pg.in-r{animation:pgR .28s ease}.pg.in-l{animation:pgL .28s ease}
+@keyframes pgR{from{transform:translateX(40%);opacity:0}to{transform:none;opacity:1}}
+@keyframes pgL{from{transform:translateX(-30%);opacity:0}to{transform:none;opacity:1}}
+.settings-bg .sh-h{background:var(--paper)}
