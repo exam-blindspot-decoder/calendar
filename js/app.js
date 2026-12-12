@@ -5,6 +5,7 @@ import { dayInfo, prevWorkday, setCustomTW, parseDGPA } from './holidays.js';
 import { TW_YEARS } from './data.js';
 import { expand, conflicts, rawDates } from './recur.js';
 import { parseText, mask } from './parse.js';
+import { toTrad } from './s2t.js';
 import { buildICS } from './ics.js';
 import { THEMES, DEFAULT_THEME_BY_MONTH, MONTH_TITLES } from './themes.js';
 import { aiParse } from './ai.js';
@@ -194,11 +195,13 @@ function slideIn(k) {
 
 // ---------- 面板與對話框 ----------
 let stack = [];
+let swPending = false;
+const swapNow = () => { if (stack.length || document.activeElement?.matches?.('input,textarea')) { swPending = true; return; } location.reload(); };
 function sheet(build) {
   const back = document.createElement('div'); back.className = 'back';
   const sh = document.createElement('div'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog');
   document.body.append(back, sh);
-  const ctl = { el: sh, close: () => { sh.classList.remove('on'); back.classList.remove('on'); setTimeout(() => { sh.remove(); back.remove(); }, 260); stack = stack.filter(x => x !== ctl); } };
+  const ctl = { el: sh, close: () => { sh.classList.remove('on'); back.classList.remove('on'); setTimeout(() => { sh.remove(); back.remove(); }, 260); stack = stack.filter(x => x !== ctl); if (!stack.length && swPending) setTimeout(swapNow, 300); } };
   back.onclick = () => ctl.close();
   stack.push(ctl); build(sh, ctl);
   requestAnimationFrame(() => { back.classList.add('on'); sh.classList.add('on'); });
@@ -248,8 +251,8 @@ function openVoice(prefill = '') {
       <textarea id="vt" rows="4" aria-label="口述內容" autocomplete="off" enterkeyhint="done">${e(prefill)}</textarea><div id="vr"></div>`;
     const ta = $('#vt', sh); ta.focus();
     $('#vC', sh).onclick = ctl.close;
-    const parse = () => {
-      const txt = ta.value.trim(); if (!txt) return;
+    const parse = async () => {
+      const txt = await toTrad(ta.value.trim()); if (!txt) return;
       drafts = parseText(txt).map(it => ({ it, ev: it.date ? itemToEv(it) : null }));
       ta.blur(); draw();
     };
@@ -591,6 +594,17 @@ async function start() {
   const tick = async () => { if (today() !== last) { last = today(); await purgeTodos(); if (!stack.length) render(); } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   setInterval(tick, 60000);
-  if ('serviceWorker' in navigator && !inFrame && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && !inFrame && location.protocol === 'https:') autoUpdate();
+}
+
+// 新版自動換上：回到 App 時檢查更新，有新版且沒有開著的編輯畫面就直接重新載入，不用關掉 App 重開
+function autoUpdate() {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) swapNow(); });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (swPending) swapNow(); else check(); });
+    setInterval(check, 30 * 60000);
+  }).catch(() => {});
 }
 start().catch(err => { document.body.innerHTML = `<p style="padding:24px">無法開啟本機資料庫：${e(err.message || err)}</p>`; });

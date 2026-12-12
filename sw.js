@@ -1,8 +1,8 @@
 // 離線快取：只快取 App 本身的檔案，不碰任何行程資料
-const V = 'ting-cal-v4';
+const V = 'ting-cal-v5';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
-  'js/app.js', 'js/db.js', 'js/date.js', 'js/lunar.js', 'js/data.js', 'js/holidays.js', 'js/parse.js', 'js/recur.js', 'js/ics.js', 'js/themes.js', 'js/ai.js'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
+  'js/app.js', 'js/db.js', 'js/date.js', 'js/lunar.js', 'js/data.js', 'js/holidays.js', 'js/parse.js', 'js/recur.js', 'js/ics.js', 'js/themes.js', 'js/ai.js', 'js/s2t.js', 'js/vendor/opencc-cn2t.js'];
+self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);

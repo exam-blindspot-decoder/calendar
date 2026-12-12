@@ -28,6 +28,7 @@ export function normalize(t) {
     if (/(週|周|期|拜)$/.test(prev) && n.length === 1) return m; // 週三、星期一
     return String(cnNum(n));
   });
+  t = t.replace(/(大)?后天/g, '$1後天').replace(/(然|以|之|稍|隨|随|最)后/g, '$1後').replace(/(\d+(?:天|週|周|星期|禮拜|個月|个月|年|小時|小时))后/g, '$1後');
   t = t.replace(/(\d+)(?:点)/g, '$1點').replace(/号/g, '號').replace(/个/g, '個').replace(/礼拜/g, '禮拜');
   return t;
 }
@@ -42,7 +43,7 @@ function splitItems(text) {
 const TIME_PARTS = [
   `每(?:隔)?(?:\\d+)?個?${W}的?${W}?[一二三四五六日天](?:(?:、|跟|和|與|及|或|到|至|-|~)?${W}?[一二三四五六日天])*`,
   `每(?:隔)?(?:\\d+)?個?月的?(?:第\\d個|最後(?:一|1)個)${W}[一二三四五六日天]`, '每(?:隔)?(?:\\d+)?個?月的?(?:\\d{1,2}[號日]|最後(?:一|1)天|月底)',
-  `每(?:隔)?(?:\\d+)?個?(?:天|日|${W}|月|年)`, '隔週', '天天', '平日', '工作日', '週末|周末',
+  `每(?:隔)?(?:\\d+)?個?(?:天|日|${W}|月|年)`, `隔(?:週|周)(?:[一二三四五六日天](?:(?:、|跟|和|與|及|或)?${W}?[一二三四五六日天])*)?`, '天天', '平日', '工作日', '週末|周末',
   `(?:下下|下|這|这|本|上)?個?${W}[一二三四五六日天](?:(?:、|跟|和|與|及|或|到|至|-|~)?${W}?[一二三四五六日天])*`,
   `第\\d個${W}[一二三四五六日天]`, `最後(?:一|1)個${W}[一二三四五六日天]`, '最後(?:一|1)天', '月底', '月初',
   '今天|今日|今晚|明天|明日|明晚|後天|大後天|昨天',
@@ -89,6 +90,18 @@ function parseClock(s) {
 }
 const hm = c => `${pad(c.h)}:${pad(c.m)}`;
 
+// 口說時的指令詞（「加入」「新增到行事曆」「幫我記一下」）不是事項名稱
+const FILLER = '(?:(?:請|麻煩|幫我|幫忙|替我|我想|我要|要)?(?:加入|加進|加到|加上|新增|增加|排入|排進|排上|安排|記下來|記下|記一下|記錄|登記|寫入|寫進|寫上|放進|放到|放入|放在|建立|設定|設一個|設個|提醒我|提醒)(?:\\d*個)?(?:一下)?(?:到|進|在|成)?(?:我的)?(?:行事曆|行程|日曆|月曆|待辦)?(?:裡面|裡|上面|上|中)?|(?:到|進|在)?(?:我的)?(?:行事曆|日曆|月曆)(?:裡面|裡|上面|上|中)?)';
+const HEAD = new RegExp(`^(?:${FILLER}|要|去|有|在|是|的|和|跟|與|從|起|開始|到|至|記得|幫我|我|要去|會|那天|當天|\\d*個|、|及|或|還有|以及)+`);
+const TAIL = new RegExp(`(?:${FILLER}|的|要|起|開始|為止|結束|之前|前|有|在|到|至|、|跟|和|與|及|或|還有|以及|喔|哦|囉|吧|啊|一下)+$`);
+function cleanTitle(s) {
+  let prev;
+  do { prev = s; s = s.replace(HEAD, '').replace(TAIL, '').trim(); } while (s !== prev && s);
+  // 句中夾著指令詞：「研討會要加入」→「研討會」
+  s = s.replace(new RegExp(`(?:要|請|幫我)?(?:加入|加進|加到|新增|排入|排進|記下|登記|寫入|放進|放到)(?:到|進|在)?(?:我的)?(?:行事曆|日曆|月曆)?(?:裡面|裡|上)?(?=$|\\s)`), '').trim();
+  return s;
+}
+
 export function parseOne(raw, base = todayFn()) {
   const text = normalize(raw);
   const used = []; // [start,end]
@@ -110,7 +123,7 @@ export function parseOne(raw, base = todayFn()) {
     if (m[3]) { const a = days[0], b = WDMAP[m[3]]; days = []; for (let i = a; ; i = (i + 1) % 7) { days.push(i); if (i === b || days.length > 7) break; } }
     it.rrule = { freq: 'weekly', interval: m[1] ? +m[1] : 1, byday: days.sort() };
   });
-  take(/隔週|隔周/, () => { it.rrule = { freq: 'weekly', interval: 2, byday: [] }; });
+  take(new RegExp(`隔(?:週|周)([一二三四五六日天](?:(?:、|跟|和|與|及|或)?${W}?[一二三四五六日天])*)?`), m => { it.rrule = { freq: 'weekly', interval: 2, byday: m[1] ? wdList(m[1]).sort() : [] }; });
   take(new RegExp(`每?(?:個)?(?:平日|工作日)|每${W}?(?:一到五|1到5)`), () => { it.rrule = { freq: 'weekly', interval: 1, byday: [1, 2, 3, 4, 5] }; });
   take(/每個?(?:週末|周末)/, () => { it.rrule = { freq: 'weekly', interval: 1, byday: [0, 6] }; });
   take(/每(?:隔)?(\d+)?個?(?:天|日)(?!\d)|天天/, m => { it.rrule = { freq: 'daily', interval: m[1] ? +m[1] : 1 }; });
@@ -186,8 +199,17 @@ export function parseOne(raw, base = todayFn()) {
   take(/整天|全天|一整天/, () => { it.allDay = true; });
   const clockRe = `(?:${P})?\\d{1,2}(?::\\d{2}|點(?:鐘)?(?:\\d{1,2}分?|半|\\d刻)?|時(?:\\d{1,2}分)?)`;
   take(new RegExp(`(?:從)?(${P})?(${clockRe.replace(`(?:${P})?`, '')})(?:(?:到|至|-|~)(${clockRe}))?`), m => {
+    if (it.startTime) {
+      if (it.endTime || !/(?:到|至|~|-)\s*$/.test(text.slice(0, m.index)) || m[3]) return false;
+      const b = parseClock((m[1] || '') + m[2]) || null; if (!b) return false;
+      const [sh, sm] = it.startTime.split(':').map(Number); let bm = b.h * 60 + b.m; const am = sh * 60 + sm;
+      if (!m[1] && /下午|晚|傍晚|午後|夜/.test(it._p0 || '') && b.h < 12) bm = (b.h + 12) * 60 + b.m;
+      if (bm <= am && bm + 720 > am) bm += 720;
+      it.endTime = `${pad(Math.floor(bm / 60) % 24)}:${pad(bm % 60)}`; return;
+    }
     const p = m[1] || it._period || null;
     const a = parseClock((p || '') + m[2]); if (!a) return false;
+    it._p0 = a.p || '';
     if (!m[1] && it._period && !a.hadPeriod) { /* 今晚8點 */ }
     it.startTime = hm(a);
     if (m[3]) {
@@ -210,9 +232,7 @@ export function parseOne(raw, base = todayFn()) {
 
   // ---- 種類與標題 ----
   const rest = [...text].map((c, i) => used.some(([a, b]) => i >= a && i < b) ? '\u0000' : c).join('');
-  let title = rest.split('\u0000').map(s => s.trim()).filter(Boolean)
-    .map(s => s.replace(/^(?:要|去|有|在|是|的|和|跟|與|從|起|開始|到|至|上|記得|提醒我|幫我|我|要去|會|那天|當天)+/, '').replace(/^(?:、|跟|和|與|及|或|還有|以及)+/, '').replace(/(?:的|要|起|開始|為止|結束|之前|前|有|在|到|至|、|跟|和|與|及|或|還有|以及)+$/, '').trim())
-    .filter(Boolean).join(' ');
+  let title = rest.split('\u0000').map(s => s.trim()).filter(Boolean).map(cleanTitle).filter(Boolean).join(' ');
   it.title = title.replace(/\s+/g, ' ').trim();
   const firstTitle = [...rest].findIndex(c => c !== '\u0000' && c.trim()), firstUsed = used.length ? Math.min(...used.map(u => u[0])) : -1;
   it._titleFirst = !!it.title && firstTitle >= 0 && firstUsed >= 0 && firstTitle < firstUsed;
@@ -239,7 +259,7 @@ export function parseOne(raw, base = todayFn()) {
   if (!it.startTime && it.date) it.allDay = true;
   if (it.startTime && !it.endTime) { const [h, mi] = it.startTime.split(':').map(Number); const e = Math.min(h * 60 + mi + 60, 23 * 60 + 59); it.endTime = `${pad(Math.floor(e / 60))}:${pad(e % 60)}`; it.flags.push('assumedEnd'); }
   if (!it.title) it.flags.push('notitle');
-  delete it._period;
+  delete it._period; delete it._p0;
   return it;
 }
 
@@ -277,7 +297,29 @@ export function parseText(text, base = todayFn()) {
   for (const seg of splitItems(expandDateLists(normalize(text)))) {
     for (const part of autoSplit(seg)) out.push(parseOne(part, base));
   }
-  return shareTitles(out);
+  return shareTitles(joinTitleOnly(out.filter(it => it.title || it.date || it.rrule || it.startTime)));
+}
+// 口說常把名稱和時間分兩句：「研討會，然後後天下午」「讀書會，12月15號，12月22號」「後天下午，研討會」
+function joinTitleOnly(items) {
+  const titleOnly = it => it.title && !it.date && !it.rrule && !it.startTime;
+  const untitled = it => !it.title && (it.date || it.rrule || it.startTime);
+  const give = (to, from) => {
+    to.title = from.title; to._titleFirst = from._titleFirst;
+    if (/卡費|信用卡|繳費|帳單|繳款/.test(to.title)) to.kind = 'payment';
+    to.flags = to.flags.filter(f => f !== 'notitle'); to.flags.push('sharedTitle');
+  };
+  for (let i = 0; i < items.length; i++) {
+    if (!titleOnly(items[i])) continue;
+    let j = i + 1; while (j < items.length && untitled(items[j])) j++;
+    // 後面緊接「日期在前、名稱在後」的一筆（12月15、22號讀書會），那些日期歸它，不歸這個名稱
+    if (j > i + 2 && items[j] && items[j].title && !items[j]._titleFirst) j = i + 2;
+    let k = i - 1; while (k >= 0 && untitled(items[k])) k--;
+    if (j > i + 1) { for (let x = i + 1; x < j; x++) give(items[x], items[i]); }
+    else if (k < i - 1) { for (let x = k + 1; x < i; x++) give(items[x], items[i]); }
+    else continue;
+    items.splice(i, 1); i--;
+  }
+  return items;
 }
 // 只講日期、沒講名稱的那幾筆，跟著同一句裡的事項名稱與時間
 function shareTitles(items) {
