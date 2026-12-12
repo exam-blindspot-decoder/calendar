@@ -11,7 +11,7 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 /* 插畫 */
 .hero{position:relative;height:calc(208px + var(--safe-t));overflow:hidden;background:var(--paper2)}
 .hero .art{position:absolute;inset:0;padding-top:var(--safe-t)}
-.hero .art svg{width:100%;height:100%;display:block}
+.hero .art img{width:100%;height:100%;display:block;object-fit:cover}
 .hero .frame{position:absolute;left:10px;right:10px;top:calc(var(--safe-t) + 8px);bottom:8px;border:1px solid rgba(255,255,255,.65);outline:1px solid rgba(0,0,0,.06);pointer-events:none}
 .hero .title{position:absolute;left:20px;bottom:18px;font-family:var(--serif);color:var(--ink);background:color-mix(in srgb,var(--paper) 88%,transparent);padding:8px 12px 7px;border-radius:2px;box-shadow:0 1px 0 rgba(0,0,0,.06)}
 .hero .title b{display:block;font-size:30px;font-weight:600;letter-spacing:.08em;line-height:1}
@@ -23,7 +23,7 @@ svg.i{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 html.dark .ibtn{background:rgba(20,26,40,.72)}
 .ibtn.txt{width:auto;padding:0 14px;font-size:14px;font-weight:600}
 /* 月曆 */
-.cal{background:var(--card);margin:-6px 0 0;border-radius:18px 18px 0 0;position:relative;padding:10px 6px 4px;touch-action:pan-y}
+.cal{overflow:hidden;background:var(--card);margin:-6px 0 0;border-radius:18px 18px 0 0;position:relative;padding:10px 6px 4px;touch-action:pan-y}
 .mhead{display:flex;align-items:center;justify-content:space-between;padding:2px 8px 8px}
 .mhead h2{margin:0;font-family:var(--serif);font-size:19px;font-weight:600;letter-spacing:.05em}
 .mhead .nav{display:flex;gap:4px}

@@ -191,7 +191,7 @@ function kyoto(t) { // 12 月 京都明信片（八坂塔、遠山、朱紅與�
 
 export const THEMES = {
   fuji: { name: '富士新春', paper: '#f4ede0', paperDark: '#e6dccb', ink: '#1f2a44', accent: '#c23a2b', accent2: '#3d5a4c', accent3: '#c8a25a', muted: '#8a8478', title: '一月', sub: '富士新春', art: fuji },
-  lantern: { name: '府城燈會', paper: '#1d2433', paperDark: '#151a26', ink: '#0d1018', accent: '#d2402e', accent2: '#e8b85c', accent3: '#e8b85c', muted: '#6e7488', title: '二月', sub: '府城燈會', art: lantern, dark: true },
+  lantern: { name: '府城燈會', paper: '#f4e8d8', paperDark: '#ead8c2', ink: '#2b211d', accent: '#c8392b', accent2: '#c08a2e', accent3: '#c08a2e', muted: '#8f7c6c', title: '二月', sub: '府城燈會', art: lantern },
   seoul: { name: '首爾春日', paper: '#f6efea', paperDark: '#efe4dc', ink: '#33373f', accent: '#e59aa7', accent2: '#8fb39f', accent3: '#3f7f73', muted: '#9a9089', title: '三月', sub: '首爾春日', art: seoulSpring },
   alishan: { name: '阿里山晨光', paper: '#f3e7d3', paperDark: '#e8c9a0', ink: '#2c3b38', accent: '#e8913f', accent2: '#a8382c', accent3: '#a8382c', muted: '#7a7f78', title: '四月', sub: '阿里山晨光', art: alishan },
   tram: { name: '海岸電車', paper: '#eef0ea', paperDark: '#dcd8cb', ink: '#26333a', accent: '#d96b4b', accent2: '#4f8fa8', accent3: '#3f6e56', muted: '#c9a7c6', title: '五月', sub: '海岸電車', art: tram },

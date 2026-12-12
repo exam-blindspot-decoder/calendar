@@ -67,7 +67,7 @@ const sortOcc = (a, b) => (a.allDay === b.allDay ? (a.startTime || '').localeCom
 const colorOf = o => o.color || (o.kind === 'payment' ? (o.paidInfo ? 'var(--muted)' : '#c4472f') : o.recurring ? '#3d6b52' : 'var(--accent2)');
 
 // ---------- 主畫面 ----------
-function theme() { return THEMES[S.set.themes[S.m] || DEFAULT_THEME_BY_MONTH[S.m - 1]] || THEMES.kyoto; }
+function theme(y = S.y, m = S.m) { return THEMES[S.set.themes[m] || DEFAULT_THEME_BY_MONTH[m - 1]] || THEMES.kyoto; }
 function applyTheme(t) {
   const r = document.documentElement.style;
   r.setProperty('--paper', t.paper); r.setProperty('--paper2', t.paperDark); r.setProperty('--ink', t.ink);
@@ -75,16 +75,24 @@ function applyTheme(t) {
   document.documentElement.classList.toggle('dark', !!t.dark);
   $('meta[name=theme-color]')?.setAttribute('content', t.paper);
 }
+// 插畫轉成圖片快取：換月時不用重新繪製 SVG 濾鏡
+const ART = new Map();
+function artURL(t) {
+  if (!ART.has(t)) ART.set(t, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(t.art(t)));
+  return ART.get(t);
+}
+function preloadNear() {
+  if (typeof Image === 'undefined') return;
+  for (const k of [-1, 1]) { let m = S.m + k, y = S.y; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } const im = new Image(); im.src = artURL(theme(y, m)); im.decode?.().catch(() => {}); }
+}
 function render() {
   const t = theme(); applyTheme(t);
   const app = $('#app');
   app.innerHTML = `
   <header class="hero">
-    <div class="art">${t.art(t)}</div><div class="frame"></div>
+    <div class="art"><img alt="" src="${artURL(t)}" decoding="async"></div><div class="frame"></div>
     <div class="bar"><button class="ibtn" id="bSet" aria-label="設定">${icon('gear')}</button>
       <div class="grp"><button class="ibtn txt" id="bToday">今天</button><button class="ibtn" id="bView" aria-label="${S.view === 'month' ? '列表' : '月曆'}">${icon(S.view === 'month' ? 'list' : 'cal')}</button></div></div>
-    <div class="title"><b>${MONTH_TITLES[S.m - 1]}</b><span>${S.y} · ${e(t.sub)}</span></div>
-    <div class="stamp" aria-hidden="true">${S.m}</div>
   </header>
   ${S.view === 'month' ? monthHTML() : listHTML()}
   <nav class="dock">
@@ -149,9 +157,40 @@ function bindMain() {
   document.querySelectorAll('.d').forEach(b => b.onclick = () => { const d = b.dataset.d; const [y, m] = ymd(d); if (m !== S.m) { S.y = y; S.m = m; } S.sel = d; render(); });
   document.querySelectorAll('.it').forEach(b => b.onclick = () => openDetail(b.dataset.k));
   const cal = $('#cal');
-  if (cal) { let sx, sy; cal.addEventListener('touchstart', ev => { sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; }, { passive: true }); cal.addEventListener('touchend', ev => { const dx = ev.changedTouches[0].clientX - sx, dy = ev.changedTouches[0].clientY - sy; if (Math.abs(dx) > 60 && Math.abs(dy) < 50) shiftMonth(dx < 0 ? 1 : -1); }, { passive: true }); }
+  if (cal) bindSwipe(cal);
+  preloadNear();
 }
-function shiftMonth(k) { let m = S.m + k, y = S.y; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } S.y = y; S.m = m; const td = today(); S.sel = (td.startsWith(`${y}-${pad(m)}`)) ? td : mkDate(y, m, 1); render(); }
+let sliding = false;
+function bindSwipe(cal) {
+  const grid = $('.grid', cal), head = $('.mhead h2', cal);
+  let sx = 0, sy = 0, dx = 0, t0 = 0, lock = null;
+  const set = (x, tr) => { for (const el of [grid, head]) { el.style.transition = tr || 'none'; el.style.transform = x ? `translateX(${x}px)` : ''; el.style.opacity = x ? String(1 - Math.min(Math.abs(x) / cal.clientWidth, 1) * .5) : ''; } };
+  cal.addEventListener('touchstart', ev => { if (sliding || ev.touches.length > 1) { lock = 'x'; return; } sx = ev.touches[0].clientX; sy = ev.touches[0].clientY; dx = 0; lock = null; t0 = performance.now(); }, { passive: true });
+  cal.addEventListener('touchmove', ev => {
+    if (lock === 'x' || lock === 'v') return;
+    const x = ev.touches[0].clientX - sx, y = ev.touches[0].clientY - sy;
+    if (!lock) { if (Math.abs(x) < 8 && Math.abs(y) < 8) return; lock = Math.abs(x) > Math.abs(y) ? 'h' : 'v'; if (lock === 'v') return; }
+    dx = x; set(dx);
+  }, { passive: true });
+  const end = () => {
+    if (lock !== 'h') { lock = null; return; }
+    lock = null; const W = cal.clientWidth, v = Math.abs(dx) / Math.max(1, performance.now() - t0);
+    if (Math.abs(dx) > W * .22 || (v > .45 && Math.abs(dx) > 30)) {
+      const k = dx < 0 ? 1 : -1; sliding = true;
+      set(-k * W, 'transform .16s ease-in, opacity .16s ease-in');
+      setTimeout(() => { sliding = false; shiftMonth(k); }, 150);
+    } else set(0, 'transform .22s cubic-bezier(.2,.8,.2,1), opacity .22s');
+  };
+  cal.addEventListener('touchend', end, { passive: true });
+  cal.addEventListener('touchcancel', end, { passive: true });
+}
+function shiftMonth(k) { let m = S.m + k, y = S.y; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } S.y = y; S.m = m; const td = today(); S.sel = (td.startsWith(`${y}-${pad(m)}`)) ? td : mkDate(y, m, 1); render(); slideIn(k); }
+function slideIn(k) {
+  const cal = $('#cal'); if (!cal) return;
+  const els = [$('.grid', cal), $('.mhead h2', cal)], W = cal.clientWidth;
+  els.forEach(el => { el.style.transition = 'none'; el.style.transform = `translateX(${k * W * .3}px)`; el.style.opacity = '0'; });
+  requestAnimationFrame(() => requestAnimationFrame(() => els.forEach(el => { el.style.transition = 'transform .24s cubic-bezier(.2,.8,.2,1), opacity .2s'; el.style.transform = ''; el.style.opacity = ''; })));
+}
 
 // ---------- 面板與對話框 ----------
 let stack = [];

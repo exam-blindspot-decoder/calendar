@@ -211,9 +211,11 @@ export function parseOne(raw, base = todayFn()) {
   // ---- 種類與標題 ----
   const rest = [...text].map((c, i) => used.some(([a, b]) => i >= a && i < b) ? '\u0000' : c).join('');
   let title = rest.split('\u0000').map(s => s.trim()).filter(Boolean)
-    .map(s => s.replace(/^(?:要|去|有|在|是|的|和|跟|與|從|起|開始|到|至|上|記得|提醒我|幫我|我|要去|會|那天|當天)+/, '').replace(/(?:的|要|起|開始|為止|結束|之前|前|有|在|到|至)+$/, '').trim())
+    .map(s => s.replace(/^(?:要|去|有|在|是|的|和|跟|與|從|起|開始|到|至|上|記得|提醒我|幫我|我|要去|會|那天|當天)+/, '').replace(/^(?:、|跟|和|與|及|或|還有|以及)+/, '').replace(/(?:的|要|起|開始|為止|結束|之前|前|有|在|到|至|、|跟|和|與|及|或|還有|以及)+$/, '').trim())
     .filter(Boolean).join(' ');
   it.title = title.replace(/\s+/g, ' ').trim();
+  const firstTitle = [...rest].findIndex(c => c !== '\u0000' && c.trim()), firstUsed = used.length ? Math.min(...used.map(u => u[0])) : -1;
+  it._titleFirst = !!it.title && firstTitle >= 0 && firstUsed >= 0 && firstTitle < firstUsed;
   if (/卡費|信用卡|繳費|帳單|繳款/.test(it.title)) it.kind = 'payment';
   if (it.kind === 'payment' && it.rrule && it.rrule.freq === 'monthly' && !it.rrule.bymonthday && !it.rrule.nth && it.date) it.rrule.bymonthday = +it.date.slice(8);
 
@@ -257,12 +259,59 @@ export function firstMatch(r, base) {
 }
 
 // 整段口述 → 多筆
+const LJ = '(?:、|跟|和|與|及|或|還有|以及)';
+// 「12月15、22、29日」「15、22跟29號」展開成一個一個日期
+export function expandDateLists(t) {
+  t = t.replace(new RegExp(`(\\d{1,2})月(\\d{1,2})[日號]?((?:${LJ}\\d{1,2}(?![\\d月\\/:點])[日號]?)+)`, 'g'), (m, mo, d1, rest) => {
+    const ds = [d1, ...rest.split(new RegExp(LJ)).map(x => x.replace(/[日號]/, '')).filter(Boolean)];
+    return ds.map(d => `${mo}月${d}日`).join('、');
+  });
+  t = t.replace(new RegExp(`(?<![\\d月\\/:點])(\\d{1,2})((?:${LJ}\\d{1,2})+)([日號])`, 'g'), (m, d1, rest, suf) => {
+    const ds = [d1, ...rest.split(new RegExp(LJ)).filter(Boolean)];
+    return ds.map(d => d + suf).join('、');
+  });
+  return t;
+}
 export function parseText(text, base = todayFn()) {
   const out = [];
-  for (const seg of splitItems(normalize(text))) {
+  for (const seg of splitItems(expandDateLists(normalize(text)))) {
     for (const part of autoSplit(seg)) out.push(parseOne(part, base));
   }
-  return out;
+  return shareTitles(out);
+}
+// 只講日期、沒講名稱的那幾筆，跟著同一句裡的事項名稱與時間
+function shareTitles(items) {
+  const bare = it => !it.title && it.date && !it.rrule && !it.flags.includes('assumedToday');
+  const onlyTime = it => !it.title && it.flags.includes('assumedToday') && !it.rrule;
+  const copy = (to, from) => {
+    to.title = from.title; to.kind = from.kind;
+    if (!to.startTime && from.startTime) { to.startTime = from.startTime; to.endTime = from.endTime; to.allDay = false; }
+    to.flags = to.flags.filter(f => f !== 'notitle'); to.flags.push('sharedTitle');
+  };
+  for (let i = 0; i < items.length; i++) {
+    if (!bare(items[i])) continue;
+    let j = i; while (j < items.length && bare(items[j])) j++;
+    const after = items[j], before = items[i - 1];
+    let donor = null;
+    if (after && after.title && !after._titleFirst && after.date && !after.rrule) donor = after;
+    else if (before && before.title && before._titleFirst && before.date && !before.rrule) donor = before;
+    else if (after && after.title && !after.rrule) donor = after;
+    if (donor) for (let k = i; k < j; k++) copy(items[k], donor);
+    i = j - 1;
+  }
+  // 最後補一句「晚上七點」：套用到前面還沒有時間、同名稱的幾筆
+  for (let i = items.length - 1; i > 0; i--) {
+    const t = items[i]; if (!onlyTime(t)) continue;
+    const prev = items[i - 1]; if (!prev.title) continue;
+    let k = i - 1;
+    while (k >= 0 && items[k].title === prev.title && !items[k].rrule) {
+      if (!items[k].startTime || items[k].flags.includes('assumedEnd') && !t.flags.includes('assumedEnd')) { items[k].startTime = t.startTime; items[k].endTime = t.endTime; items[k].allDay = false; items[k].flags = items[k].flags.filter(f => f !== 'assumedEnd'); if (t.flags.includes('assumedEnd')) items[k].flags.push('assumedEnd'); }
+      k--;
+    }
+    items.splice(i, 1);
+  }
+  items.forEach(it => delete it._titleFirst);
+  return items;
 }
 
 // 沒有標點時，依「時間片段／事項名稱」交替出現的位置切開
@@ -286,6 +335,7 @@ export function autoSplit(seg) {
   const cuts = [];
   for (let i = 1; i < real.length; i++) {
     const gap = seg.slice(real[i - 1][1], real[i][0]);
+    if (!gap.replace(/[到至~\-的從起、跟和與及或]|還有|以及/g, '').trim() && !/^[到至~\-]/.test(gap.trim()) && /[、跟和與及或]|還有|以及/.test(gap)) { cuts.push(startsWithTime ? real[i][0] : real[i - 1][1]); continue; }
     if (!gap.replace(/[到至~\-的從起]/g, '').trim()) continue; // 兩段時間之間沒有事項名稱
     const w = seg.slice(real[i][0], real[i][1]);
     if (/^(?:到|至|直到|共|總共)|^\d+次|(?:為止|結束)$/.test(w)) continue; // 結束日、次數屬於前一筆
